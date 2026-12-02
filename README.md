@@ -1,90 +1,114 @@
 # pi-persional-ex
 
-个人使用的 [pi coding agent](https://github.com/earendil-works/pi) 扩展集合。
+一个 [pi coding agent](https://github.com/earendil-works/pi) 扩展，包含多个可独立开关的子功能。
+**所有子功能默认关闭**，只在配置明确设置 `"enable": true` 时加载并注册。
+目前包含 `hello` 示例子功能；后续子功能统一添加到注册表。
 
-扩展是运行在 pi 进程内的 TypeScript 模块，可以注册工具、斜杠命令、快捷键，
-监听生命周期事件，或提供 custom provider / MCP server。本仓库按 pi 的
-package 约定组织（见 pi 安装目录下的 `docs/packages.md`），可以从本地路径、
-npm 或 git 安装。
-
-## 目录结构
-
-```text
-pi-persional-ex/
-├── extensions/          # 扩展入口，package.json 的 pi.extensions 指向此目录
-│   └── hello.ts         # 示例扩展（工具 + 命令 + 事件）
-├── package.json         # pi package 清单与开发依赖
-├── tsconfig.json        # 仅用于类型检查（pi 通过 jiti 直接运行 TS）
-├── AGENTS.md            # 给 AI agent 的项目约定
-└── README.md
-```
-
-新增扩展：在 `extensions/` 下新建 `my-thing.ts`，默认导出一个接收
-`ExtensionAPI` 的工厂函数即可。支持多文件扩展：
-
-```text
-extensions/my-thing/
-├── index.ts        # export default function (pi: ExtensionAPI) {}
-├── tools.ts
-└── util.ts
-```
-
-## 快速开始
+## 安装与测试
 
 ```bash
-npm install          # 安装类型检查所需的 devDependencies
-npm run typecheck    # tsc --noEmit
+npm install
+npm run typecheck
+npm test
+
+pi -e ./extensions/pi-persional-ex/index.ts # 单次加载
+pi install "$(pwd)"                        # 全局安装本地 package
+# pi install -l "$(pwd)"                   # 仅当前项目安装
 ```
 
-不安装到 settings，单次加载测试：
+包清单只暴露 `extensions/pi-persional-ex/index.ts` 一个入口。
+不要再单独加载旧的 `extensions/hello.ts` 或子功能模块。
+
+## 配置
+
+参考 `pi-persional-ex.example.json`，创建名为 **`pi-persional-ex.json`** 的实际配置：
+
+```json
+{
+  "hello": {
+    "enable": true
+  }
+}
+```
+
+支持以下位置，优先级从低到高，按子功能字段合并：
+
+1. `~/.pi/agent/pi-persional-ex.json`（全局；遵循 pi 的 `PI_CODING_AGENT_DIR` 设置）
+2. `<项目根目录>/pi-persional-ex.json`（仅受信任项目）
+3. `<项目根目录>/.pi/pi-persional-ex.json`（仅受信任项目；目录名遵循宿主配置）
+
+全局启用的功能，可以在项目配置中通过 `"enable": false` 关闭。
+文件不存在、缺少子功能项或缺少 `enable` 时默认关闭（若低优先级配置已启用则保留）。
+`enable` 必须是布尔值，不接受字符串 `"true"`。未知子功能会忽略并在 UI 中提示；
+配置格式错误会报告文件路径，且本次不注册任何子功能。
+
+示例文件**不会自动加载**。实际配置已加入 `.gitignore`。
+
+全局启用示例：
 
 ```bash
-pi -e ./extensions/hello.ts
+cp pi-persional-ex.example.json ~/.pi/agent/pi-persional-ex.json
 ```
 
-安装为本项目的 package（写入 `~/.pi/agent/settings.json`）：
+项目启用示例：
 
 ```bash
-pi install "$(pwd)"          # 或 pi install ./ 的相对/绝对路径
-pi list                      # 确认已加载
+mkdir -p .pi
+cp pi-persional-ex.example.json .pi/pi-persional-ex.json
 ```
 
-也可以只把某个扩展软链进全局扩展目录，`/reload` 后热更新：
+项目配置需通过 pi 的项目信任检查后才读取。配置在 `session_start` 读取，
+修改后执行 **`/reload`** 或重启 pi；会话替换也会重新读取，不在运行中热切换。
 
-```bash
-ln -s "$(pwd)/extensions/hello.ts" ~/.pi/agent/extensions/hello.ts
-```
+## 子功能
 
-## 示例扩展能做什么
-
-`extensions/hello.ts` 演示了三种最常见的注册方式：
-
-| 能力 | API | 效果 |
+| 配置键 | 功能 | 默认 |
 | --- | --- | --- |
-| 自定义工具 | `pi.registerTool()` | 模型可调用 `hello` 工具 |
-| 斜杠命令 | `pi.registerCommand("hello")` | 用户输入 `/hello 名字` |
-| 生命周期事件 | `pi.on("session_start")` | 会话开始/切换/重载时提示 |
+| `hello` | `hello` 工具、`/hello [名字]` 命令和启用通知 | 关闭 |
 
-其他常用入口：
+关闭时不会导入子模块，也不会注册其工具、命令或事件。
 
-- `pi.on("tool_call")` — 拦截或改写工具调用（权限门禁、危险命令确认）
-- `pi.on("tool_result")` — 修改工具结果
-- `pi.on("before_agent_start")` — 注入上下文、追加 system prompt
-- `pi.on("context")` — 在请求前裁剪/改写消息
-- `pi.registerShortcut()` / `pi.registerFlag()` — 快捷键与命令行参数
-- `pi.registerProvider()` — 自定义模型 provider
+## 目录结构与新增子功能
 
-完整事件与 API 见 pi 安装目录下的 `docs/extensions.md` 与 `examples/extensions/`。
+```text
+extensions/pi-persional-ex/
+├── index.ts           # 唯一扩展入口
+├── config.ts          # 配置读取与校验
+├── features.ts        # 子功能接口和注册表
+└── features/
+    └── hello.ts       # 子功能实现
+tests/config.test.ts   # 配置和开关测试
+```
 
-## 开发约定
+1. 在 `features/` 下创建子模块，默认导出 `Feature` 对象：
 
-- 纯 ESM，使用 tab 缩进，导入类型时用 `import type`（`verbatimModuleSyntax`）。
-- 宿主提供的包（`@earendil-works/*`、`typebox`）放在 `peerDependencies`，
-  不要放进 `dependencies`，也不要打包进产物。
-- 其他运行时依赖放 `dependencies`，并确保随包发布。
-- 不要在工厂函数里启动后台进程/定时器；延迟到 `session_start`，并在
-  `session_shutdown` 中清理。
-- 面向用户的 UI 调用前检查 `ctx.hasUI`，终端专属功能检查 `ctx.mode === "tui"`。
+```typescript
+import type { Feature } from "../features.ts";
+
+const feature: Feature = {
+	name: "my-feature",
+	register(pi, options, ctx) {
+		// 仅启用时调用；options 包含此功能的配置。
+		// 可以在这里注册工具、命令、后续事件。
+		// 当前已经处于 session_start，请直接完成当前会话初始化。
+		// 长生命周期资源须注册 session_shutdown 处理器释放。
+	},
+};
+
+export default feature;
+```
+
+2. 在 `features.ts` 的 `features` 中增加懒加载定义：
+
+```typescript
+{ name: "my-feature", load: () => import("./features/my-feature.ts") },
+```
+
+3. 在示例配置中添加 `"my-feature": { "enable": false }`，补充测试和说明。
+
+TypeScript + ESM，无构建步骤，pi 用 jiti 直接加载。使用 tab 缩进，类型使用
+`import type`；宿主包仅放 `peerDependencies` / `devDependencies`。
+UI 调用检查 `ctx.hasUI`，终端专属 API 检查 `ctx.mode === "tui"`。
 
 ## License
 

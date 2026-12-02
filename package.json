@@ -9,12 +9,13 @@
 	],
 	"pi": {
 		"extensions": [
-			"./extensions/*.ts"
+			"./extensions/pi-persional-ex/index.ts"
 		]
 	},
 	"scripts": {
 		"typecheck": "tsc --noEmit",
-		"check": "tsc --noEmit"
+		"check": "tsc --noEmit",
+		"test": "node --experimental-strip-types --test tests/*.test.ts"
 	},
 	"peerDependencies": {
 		"@earendil-works/pi-ai": "*",

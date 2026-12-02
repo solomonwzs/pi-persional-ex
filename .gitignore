@@ -1,4 +1,6 @@
 node_modules/
+pi-persional-ex.json
+.pi/pi-persional-ex.json
 generated-images/
 *.log
 .DS_Store
