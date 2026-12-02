@@ -15,6 +15,7 @@ export interface FeatureDefinition {
 /** 子模块放在 features/ 下，不能作为独立扩展入口暴露。 */
 export const features: readonly FeatureDefinition[] = [
 	{ name: "hello", load: () => import("./features/hello.ts") },
+	{ name: "working-indicator", load: () => import("./features/working-indicator.ts") },
 ];
 
 export async function registerEnabledFeatures(

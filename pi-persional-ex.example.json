@@ -1,5 +1,10 @@
 {
   "hello": {
     "enable": true
+  },
+  "working-indicator": {
+    "enable": false,
+    "mode": "spinner",
+    "intervalMs": 80
   }
 }

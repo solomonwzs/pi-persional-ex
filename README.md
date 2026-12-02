@@ -2,7 +2,7 @@
 
 一个 [pi coding agent](https://github.com/earendil-works/pi) 扩展，包含多个可独立开关的子功能。
 **所有子功能默认关闭**，只在配置明确设置 `"enable": true` 时加载并注册。
-目前包含 `hello` 示例子功能；后续子功能统一添加到注册表。
+目前包含 `hello` 示例和 `working-indicator` 工作指示器子功能。
 
 ## 安装与测试
 
@@ -65,8 +65,48 @@ cp pi-persional-ex.example.json .pi/pi-persional-ex.json
 | 配置键 | 功能 | 默认 |
 | --- | --- | --- |
 | `hello` | `hello` 工具、`/hello [名字]` 命令和启用通知 | 关闭 |
+| `working-indicator` | 自定义工作指示器、`/working-indicator` 命令（仅 TUI） | 关闭 |
 
 关闭时不会导入子模块，也不会注册其工具、命令或事件。
+
+### 工作指示器
+
+参考官方 `examples/extensions/working-indicator.ts`，启用配置：
+
+```json
+{
+  "working-indicator": {
+    "enable": true,
+    "mode": "spinner",
+    "intervalMs": 80
+  }
+}
+```
+
+`mode` 可选，启用时默认 `spinner`；支持以下模式：
+
+| 模式 | 效果 |
+| --- | --- |
+| `dot` | 静态圆点 |
+| `pulse` | 脉冲动画（120ms） |
+| `none` | 隐藏指示器，但不隐藏整个工作提示行 |
+| `spinner` | 旋转动画（80ms） |
+| `default` / `reset` | 恢复 pi 默认指示器 |
+
+`dot`、`pulse` 和 `spinner` 的颜色始终跟随当前主题的 `accent` 配色，
+不提供颜色配置。每轮响应开始或切换指示器模式时重新读取当前主题颜色。
+旧配置中的 `color` 字段会被忽略。`default` / `reset` 仍使用 pi 自身的默认样式。
+
+`intervalMs` 可选，用于覆盖 `pulse` 和 `spinner` 的动画帧间隔，单位为毫秒，
+必须是 1–2147483647 的整数。不填写时，`pulse` 默认 120ms，`spinner` 默认 80ms。
+`dot`、`none` 和 `default` / `reset` 不受此选项影响。
+通过命令切换到 `pulse` 或 `spinner` 时，也会沿用配置的间隔。
+
+在 TUI 中使用 `/working-indicator` 查看当前模式，
+`/working-indicator pulse` 等命令临时切换，`/working-indicator reset` 恢复默认。
+命令切换不会写回配置，`/reload` 或会话替换后重新应用配置初始模式。
+会话结束/重载会恢复默认指示器并清除本功能状态栏内容。
+非 TUI 模式不修改指示器；RPC 调用命令时会提示仅支持 TUI。
 
 ## 目录结构与新增子功能
 
@@ -76,7 +116,8 @@ extensions/pi-persional-ex/
 ├── config.ts          # 配置读取与校验
 ├── features.ts        # 子功能接口和注册表
 └── features/
-    └── hello.ts       # 子功能实现
+    ├── hello.ts       # 示例子功能
+    └── working-indicator.ts # 工作指示器
 tests/config.test.ts   # 配置和开关测试
 ```
 
