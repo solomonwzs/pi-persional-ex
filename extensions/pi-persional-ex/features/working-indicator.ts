@@ -38,15 +38,14 @@ export function getIndicator(mode: WorkingIndicatorMode, intervalMs?: number): W
 	}
 }
 
-const STATUS_KEY = "pi-persional-ex:working-indicator";
-const USAGE = "用法: /working-indicator [dot|pulse|none|spinner|reset]";
+const USAGE = "Usage: /working-indicator [dot|pulse|none|spinner|reset]";
 
 const workingIndicator: Feature = {
 	name: "working-indicator",
 	register(pi, options, ctx) {
 		const initialMode = options.mode === undefined ? "spinner" : parseMode(options.mode);
 		if (initialMode === undefined) {
-			throw new Error("working-indicator.mode 必须是 dot、pulse、none、spinner、default 或 reset");
+			throw new Error("working-indicator.mode must be dot, pulse, none, spinner, default, or reset");
 		}
 
 		const intervalMs = options.intervalMs;
@@ -54,7 +53,7 @@ const workingIndicator: Feature = {
 			typeof intervalMs !== "number" || !Number.isInteger(intervalMs) ||
 			intervalMs < 1 || intervalMs > 2_147_483_647
 		)) {
-			throw new Error("working-indicator.intervalMs 必须是 1–2147483647 的整数（毫秒）");
+			throw new Error("working-indicator.intervalMs must be an integer between 1 and 2147483647 (milliseconds)");
 		}
 
 		let mode: WorkingIndicatorMode = initialMode;
@@ -65,7 +64,6 @@ const workingIndicator: Feature = {
 				indicator.frames = indicator.frames.map((frame) => context.ui.theme.fg("accent", frame));
 			}
 			context.ui.setWorkingIndicator(indicator);
-			context.ui.setStatus(STATUS_KEY, context.ui.theme.fg("dim", `Indicator: ${mode}`));
 		};
 
 		// register 已在 session_start 内调用，直接初始化当前会话。
@@ -75,11 +73,11 @@ const workingIndicator: Feature = {
 			apply(context);
 		});
 		pi.registerCommand("working-indicator", {
-			description: "调整工作指示器: dot、pulse、none、spinner 或 reset",
+			description: "Set the working indicator: dot, pulse, none, spinner, or reset",
 			handler: async (args, context) => {
 				if (!context.hasUI) return;
 				if (context.mode !== "tui") {
-					context.ui.notify("工作指示器仅支持 TUI 模式", "warning");
+					context.ui.notify("The working indicator is only supported in TUI mode", "warning");
 					return;
 				}
 				if (!args.trim()) {
@@ -97,11 +95,10 @@ const workingIndicator: Feature = {
 			},
 		});
 
-		// /reload 后若功能被关闭，不遗留自定义指示器和状态栏内容。
+		// /reload 后若功能被关闭，不遗留自定义指示器。
 		pi.on("session_shutdown", (_event, context) => {
 			if (!context.hasUI || context.mode !== "tui") return;
 			context.ui.setWorkingIndicator();
-			context.ui.setStatus(STATUS_KEY, undefined);
 		});
 	},
 };

@@ -19,6 +19,8 @@
 	},
 	"peerDependencies": {
 		"@earendil-works/pi-ai": "*",
+		"@earendil-works/pi-agent-core": "*",
+		"@earendil-works/pi-tui": "*",
 		"@earendil-works/pi-coding-agent": "*",
 		"typebox": "*"
 	},

@@ -6,5 +6,11 @@
     "enable": false,
     "mode": "spinner",
     "intervalMs": 80
+  },
+  "image-model-adapter": {
+    "enable": false,
+    "imageModel": "openai/gpt-5.2",
+    "imageGenerationModel": "openrouter/black-forest-labs/flux.2-pro",
+    "imageOutputDir": "generated-images"
   }
 }

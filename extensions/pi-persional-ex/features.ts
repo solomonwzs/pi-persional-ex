@@ -16,6 +16,7 @@ export interface FeatureDefinition {
 export const features: readonly FeatureDefinition[] = [
 	{ name: "hello", load: () => import("./features/hello.ts") },
 	{ name: "working-indicator", load: () => import("./features/working-indicator.ts") },
+	{ name: "image-model-adapter", load: () => import("./features/image-model-adapter/index.ts") },
 ];
 
 export async function registerEnabledFeatures(

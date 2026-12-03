@@ -7,9 +7,9 @@ import type { Feature } from "../features.ts";
 
 /** 工具参数 schema；导出类型供其他扩展在 tool_call 事件里复用。 */
 export const helloSchema = Type.Object({
-	name: Type.String({ description: "要问候的名字" }),
+	name: Type.String({ description: "Name to greet" }),
 	enthusiasm: Type.Optional(
-		Type.Integer({ description: "感叹号数量（1-5，默认 1）", minimum: 1, maximum: 5 }),
+		Type.Integer({ description: "Number of exclamation marks (1–5, default: 1)", minimum: 1, maximum: 5 }),
 	),
 });
 
@@ -18,7 +18,7 @@ export type HelloInput = Static<typeof helloSchema>;
 const helloTool = defineTool({
 	name: "hello",
 	label: "Hello",
-	description: "向指定名字问好，用于验证扩展是否正确加载",
+	description: "Greet someone by name to verify that the extension is loaded correctly",
 	parameters: helloSchema,
 
 	async execute(_toolCallId, params, _signal, _onUpdate, _ctx) {
@@ -41,7 +41,7 @@ const hello: Feature = {
 
 		// 斜杠命令：/hello [name]
 		pi.registerCommand("hello", {
-			description: "向指定名字问好（示例命令）",
+			description: "Greet someone by name (example command)",
 			handler: async (args, ctx) => {
 				if (!ctx.hasUI) return;
 				const name = args.trim() || "world";
@@ -49,7 +49,7 @@ const hello: Feature = {
 			},
 		});
 
-		if (ctx.hasUI) ctx.ui.notify("pi-persional-ex: hello 已启用", "info");
+		if (ctx.hasUI) ctx.ui.notify("pi-persional-ex: hello enabled", "info");
 	},
 };
 

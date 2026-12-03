@@ -70,13 +70,23 @@ test("默认关闭，启用后应用初始模式、支持命令切换并清理",
 	assert.deepEqual(h.indicators.at(-1), { frames: [] });
 	await h.command("invalid");
 	assert.equal(h.indicators.length, 2);
-	assert.match(h.notices.at(-1)!, /用法/);
+	assert.match(h.notices.at(-1)!, /Usage:/);
 	await h.command("reset");
 	assert.equal(h.indicators.at(-1), undefined);
 	await h.command("dot");
 	await h.stop();
 	assert.equal(h.indicators.at(-1), undefined);
-	assert.equal(h.statuses.at(-1), undefined);
+	assert.deepEqual(h.statuses, []);
+});
+
+test("初始化、响应开始、模式切换和退出均不设置状态栏", async () => {
+	const h = harness();
+	await workingIndicator.register(h.pi, {}, h.ctx);
+	await h.start();
+	await h.command("pulse");
+	await h.command("reset");
+	await h.stop();
+	assert.deepEqual(h.statuses, []);
 });
 
 test("启用后默认 spinner；错误模式不产生副作用", async () => {
@@ -150,7 +160,7 @@ test("非 TUI 和无 UI 不调用终端 API", async () => {
 		await h.stop();
 		assert.deepEqual(h.indicators, []);
 		assert.deepEqual(h.statuses, []);
-		if (hasUI) assert.match(h.notices.at(-1)!, /仅支持 TUI/);
+		if (hasUI) assert.match(h.notices.at(-1)!, /only supported in TUI mode/);
 		else assert.deepEqual(h.notices, []);
 	}
 });
