@@ -40,7 +40,7 @@ test("结果默认折叠，点击仅展开本消息，完整答案一直在最�
 	assert.ok(message.content.endsWith(details.finalText));
 	// Rebuilds preserve the independent clicked state despite global collapse.
 	assert.match(renderTaskResult(message, options(false), theme)!.render(120).join("\n"), /Intermediate discovery/);
-	const other = renderTaskResult({ ...message }, options(true), theme)!;
+	const other = renderTaskResult({ ...message, details: { ...details } }, options(true), theme)!;
 	assert.doesNotMatch(other.render(120).join("\n"), /Intermediate discovery/);
 	assert.equal(click(component, { button: "right" }), undefined);
 	assert.equal(click(component, { type: "drag" }), undefined);

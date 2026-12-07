@@ -12,6 +12,11 @@ for (const mode of ["rpc", "tui"] as const) {
 		} } as unknown as ExtensionCommandContext;
 		const indicator = createTaskIndicator(ctx, "task-12345678");
 		try {
+			assert.match(calls.at(-1)!.value![0]!, /task pending tokens/);
+			indicator.updateUsage(12345);
+			assert.match(calls.at(-1)!.value![0]!, /task 12,345 tokens/);
+			indicator.updateUsage(12345, 678);
+			assert.match(calls.at(-1)!.value![0]!, /compression 678 tokens/);
 			indicator.update("Tool call: bash");
 			assert.match(calls.at(-1)!.value![0]!, /Tool call: bash/);
 			const count = calls.length;
@@ -20,7 +25,7 @@ for (const mode of ["rpc", "tui"] as const) {
 			assert.ok(calls.every((call) => call.key === TASK_WIDGET));
 		} finally { indicator.stop(); }
 		assert.equal(calls.at(-1)!.value, undefined);
-		const count = calls.length; indicator.update("Late update"); indicator.stop();
+		const count = calls.length; indicator.update("Late update"); indicator.updateUsage(99999, 999); indicator.stop();
 		assert.equal(calls.length, count);
 	});
 }

@@ -5,7 +5,7 @@ import {
 	createToolSearchExtension, DefaultResourceLoader, getAgentDir, SessionManager, SettingsManager,
 } from "@earendil-works/pi-coding-agent";
 import type {
-	AgentSession, ExtensionAPI, ExtensionCommandContext, ExtensionFactory, SessionEntry,
+	AgentSession, ExtensionAPI, ExtensionContext, ExtensionFactory, SessionEntry,
 } from "@earendil-works/pi-coding-agent";
 import { inChildTask } from "./child-context.ts";
 import { abortable, inheritModelRuntime, withTimeout } from "./compat.ts";
@@ -19,7 +19,7 @@ export interface WorkerOptions {
 	instructions: string;
 	context: SessionEntry[];
 	systemPrompt: string;
-	ctx: ExtensionCommandContext;
+	ctx: ExtensionContext;
 	pi: ExtensionAPI;
 	settings: ReturnType<ExtensionAPI["getSettings"]>;
 	tools: string[];
@@ -27,6 +27,7 @@ export interface WorkerOptions {
 	extensionPaths: string[];
 	permissionRequired: boolean;
 	signal: AbortSignal;
+	onUsage?(usage: Usage): void;
 	onProgress(phase: "initializing" | "running" | "cancelling", detail?: string): void;
 }
 
@@ -88,8 +89,9 @@ export function createSdkWorker(factory: SessionFactory = createAgentSession) {
 		let aborted = false;
 		let extensionError: string | undefined;
 		let abortWork: Promise<void> | undefined;
-		const allowed = new Set(options.callableTools);
-		const active = new Set(options.tools);
+		const allowed = new Set(options.callableTools.filter((name) => name !== "ex_task"));
+		const childTools = options.tools.filter((name) => name !== "ex_task");
+		const active = new Set(childTools);
 		const log = new TaskLog(options, () => { void stop(); });
 		function stop(): Promise<void> {
 			options.onProgress("cancelling");
@@ -160,7 +162,7 @@ export function createSdkWorker(factory: SessionFactory = createAgentSession) {
 				// An empty modifier list uses defaults without freezing the registry to
 				// settings.defaultTools (which might hide late MCP registrations).
 				tools: ["-__ex_task_unused__"],
-				excludeTools: ["Agent", "get_subagent_result", "steer_subagent"].filter((name) => !allowed.has(name)),
+				excludeTools: ["ex_task", ...["Agent", "get_subagent_result", "steer_subagent"].filter((name) => !allowed.has(name))],
 			});
 			session = created.session;
 			childId = session.sessionManager.getSessionId();
@@ -177,11 +179,11 @@ export function createSdkWorker(factory: SessionFactory = createAgentSession) {
 			if (extensionError) throw new Error(`Child extension initialization failed: ${extensionError}`);
 			if (options.permissionRequired && !permissionReady) throw new Error("Child permission protection is not ready; refusing to run the task");
 			const names = new Set(session.getAllTools().map((tool) => tool.name));
-			const missing = options.tools.filter((name) => !name.startsWith("mcp__") && !names.has(name));
+			const missing = childTools.filter((name) => !name.startsWith("mcp__") && !names.has(name));
 			if (missing.length) throw new Error(`Parent tools could not be inherited: ${missing.join(", ")}`);
 			// Preserve hidden/denied tools; setActiveToolsByName ignores hidden entries.
 			// Every nested call is still guarded by the child's tool_call policies.
-			session.setActiveToolsByName(options.tools.filter((name) => names.has(name)));
+			session.setActiveToolsByName(childTools.filter((name) => names.has(name)));
 			await writeFile(options.evidencePath, "", { mode: 0o600 });
 			let usage: Usage | undefined;
 			unsubscribe = session.subscribe((event) => {
@@ -201,11 +203,12 @@ export function createSdkWorker(factory: SessionFactory = createAgentSession) {
 						for (const key of ["input", "output", "cacheRead", "cacheWrite", "totalTokens"] as const) usage[key] += final.usage[key];
 						for (const key of ["input", "output", "cacheRead", "cacheWrite", "total"] as const) usage.cost[key] += final.usage.cost[key];
 					}
+					options.onUsage?.(structuredClone(usage));
 				}
 			});
 			options.signal.throwIfAborted();
 			progress();
-			await abortable(session.prompt(`Complete only this delegated background task using the inherited conversation. Tools and filesystem changes are real. Permission requests may be forwarded to the parent user. Provide a final answer with changes, verification, and blockers.\n\nTask:\n${options.instructions}`), options.signal);
+			await abortable(session.prompt(`Complete only this delegated background task using the inherited conversation. Never delegate again or invoke ex_task; complete this subtask yourself. Tools and filesystem changes are real. Permission requests may be forwarded to the parent user. Provide a final answer with changes, verification, and blockers.\n\nTask:\n${options.instructions}`), options.signal);
 			await abortable(session.waitForIdle(), options.signal);
 			await log.flush();
 			options.signal.throwIfAborted();

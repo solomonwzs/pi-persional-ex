@@ -4,9 +4,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createServer } from "node:http";
 import { test } from "node:test";
-import { createAgentSession, createEventBus, ModelRegistry, ModelRuntime, SessionManager } from "@earendil-works/pi-coding-agent";
+import { createAgentSession, createEventBus, DefaultResourceLoader, ModelRegistry, ModelRuntime, SessionManager, SettingsManager } from "@earendil-works/pi-coding-agent";
 import type { ExtensionCommandContext, ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { createSdkWorker, withoutCwdSection } from "../extensions/pi-persional-ex/features/ex-task/worker.ts";
+import { createExTaskFeature } from "../extensions/pi-persional-ex/features/ex-task.ts";
 import { inheritModelRuntime } from "../extensions/pi-persional-ex/features/ex-task/compat.ts";
 
 // Real SDK + local faux OpenAI endpoint. No credentials or external model requests.
@@ -19,8 +20,11 @@ async function fixture() {
 		const messages = request.messages as { role: string }[];
 		const called = messages.some((message) => message.role === "tool");
 		res.writeHead(200, { "Content-Type": "text/event-stream" });
+		const parent = (request.tools as { function?: { name?: string } }[] | undefined)?.some((tool) => tool.function?.name === "ex_task");
+		const toolName = parent ? "ex_task" : "read";
 		const delta = called ? { content: "Final answer: file read successfully." } : {
-			tool_calls: [{ index: 0, id: "read-1", type: "function", function: { name: "read", arguments: JSON.stringify({ path: join(directory, "input.txt") }) } }],
+			tool_calls: [{ index: 0, id: parent ? "delegate-1" : "read-1", type: "function", function: { name: toolName,
+				arguments: JSON.stringify(parent ? { instructions: "Read input.txt and report the evidence" } : { path: join(directory, "input.txt") }) } }],
 		};
 		for (const event of [
 			{ id: "mock", object: "chat.completion.chunk", choices: [{ index: 0, delta: { role: "assistant", ...delta }, finish_reason: null }] },
@@ -61,8 +65,10 @@ test("真实 SDK 继承临时模型和原生活动路径，执行工具、记录
 	try {
 		const original = structuredClone(f.sm.getBranch());
 		const progress: string[] = [];
-		const result = await createSdkWorker()({ ...f.options, onProgress: (_phase, detail) => { if (detail) progress.push(detail); } });
+		const tokens: number[] = [];
+		const result = await createSdkWorker()({ ...f.options, tools: ["read", "ex_task"], callableTools: ["read", "ex_task"], onUsage: (usage) => tokens.push(usage.totalTokens), onProgress: (_phase, detail) => { if (detail) progress.push(detail); } });
 		assert.equal(result.usage?.totalTokens, 30);
+		assert.deepEqual(tokens, [15, 30]);
 		assert.ok(progress.includes("Waiting for model response"));
 		assert.ok(progress.includes("Tool call: read"));
 		assert.ok(progress.includes("Receiving model response"));
@@ -142,4 +148,42 @@ test("模型兼容桥接拒绝缺失 runtime，子扩展不能删除父提供商
 test("cwd 删除只匹配宿主段落", () => {
 	assert.equal(withoutCwdSection("Custom", "/tmp"), "Custom");
 	assert.equal(withoutCwdSection("Custom\n\n<cwd>\n/tmp\n</cwd>", "/tmp"), "Custom");
+});
+
+
+test("真实 SDK 父模型调用 ex_task，子会话调用 read 并回传工具结果，子会话不暴露 ex_task", async () => {
+	const f = await fixture();
+	let parent: Awaited<ReturnType<typeof createAgentSession>> | undefined;
+	try {
+		const settings = SettingsManager.inMemory({ packages: [], extensions: [] }, { projectTrusted: false });
+		const loader = new DefaultResourceLoader({ cwd: f.directory, agentDir: f.directory, settingsManager: settings,
+			noSkills: true, noThemes: true, noPromptTemplates: true, noContextFiles: true,
+			extensionFactories: [{ name: "test-delegation", factory: (pi) => {
+				pi.on("session_start", async (_event, ctx) => {
+					await createExTaskFeature().register(pi, { outputDir: join(f.directory, "tasks") }, ctx);
+				});
+			} }],
+		});
+		await loader.reload();
+		parent = await createAgentSession({ cwd: f.directory, agentDir: f.directory, modelRuntime: f.runtime, model: f.options.ctx.model,
+			sessionManager: SessionManager.inMemory(f.directory), settingsManager: settings, resourceLoader: loader, tools: ["-__unused__"] });
+		await parent.session.bindExtensions({ onError: (error) => { throw new Error(JSON.stringify(error)); } });
+		assert.ok(parent.session.getAllTools().some((tool) => tool.name === "ex_task"), JSON.stringify(loader.getExtensions().extensions.map((extension) => ({ path: extension.path, tools: [...extension.tools.keys()], handlers: [...extension.handlers.keys()] }))));
+		parent.session.setActiveToolsByName(["read", "ex_task"]);
+		await parent.session.prompt("Delegate reading input.txt, then report the result.");
+		await parent.session.waitForIdle();
+		const messages = parent.session.sessionManager.getBranch().filter((entry) => entry.type === "message").map((entry) => entry.message);
+		const delegated = messages.find((message) => message.role === "toolResult" && message.toolName === "ex_task");
+		assert.ok(delegated && delegated.role === "toolResult", JSON.stringify({ messages, requests: f.requests }));
+		assert.equal(delegated.isError, false);
+		assert.match(JSON.stringify(delegated.content), /file read successfully/);
+		assert.equal(parent.session.sessionManager.getBranch().some((entry) => entry.type === "custom_message" && entry.customType === "ex-task-result"), false);
+		assert.ok(f.requests.length >= 4);
+		const children = f.requests.filter((request) => request.tools && !(request.tools as { function?: { name?: string } }[]).some((tool) => tool.function?.name === "ex_task"));
+		assert.equal(children.length, 2);
+		assert.match(JSON.stringify(children), /Never delegate again/);
+	} finally {
+		if (parent) { await parent.session.extensionRunner.emit({ type: "session_shutdown", reason: "quit" }); parent.session.dispose(); }
+		await f.close();
+	}
 });

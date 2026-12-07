@@ -50,8 +50,8 @@ export const renderTaskResult: MessageRenderer = (message, options, theme) => {
 	const details = message.details as TaskResultDetails | undefined;
 	// Failures/cancellations and older messages keep their original rendering.
 	if (!details || typeof details.finalText !== "string" || typeof details.documentPath !== "string") return undefined;
-	let state = expansion.get(message);
-	if (!state) { state = { expanded: false }; expansion.set(message, state); }
+	let state = expansion.get(details);
+	if (!state) { state = { expanded: false }; expansion.set(details, state); }
 	const local = state;
 	const container = new Container();
 	const rebuild = () => {

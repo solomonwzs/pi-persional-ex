@@ -373,4 +373,35 @@ bound 广播可触发其“无保护子会话”告警，但告警本身不等�
   UI 统计使用与标题相同的 dim Text 样式，摘要/路径仍使用独立 Markdown，视觉区分上下文内容；
   durationMs 使用单调时钟，覆盖初始化、执行、清理及探索压缩。统计持久化到 details/task.md，
   探索压缩模型用量单独说明，旧记录指标显示 n/a，不伪造历史用量。
+
+## 模型工具 ex_task
+
+- 与命令共用 startTask 执行入口；schema 导出 Static 类型，使用 defineTool。模型可按需将大型任务拆成边界明确的子任务，不强制委派。
+- 工具等待完成并返回真实 toolResult，不发 request/result custom message，避免重复回灌和新响应；命令保持立即返回模式。
+- executionMode sequential 加实例队列；同批多个工具调用排队，失败不阻塞后续。命令占用时工具等待，排队期间命令不能抢占。
+- 工具调用不能 waitForIdle 父会话；WorkerOptions/summary/progress 使用 ExtensionContext，不依赖命令专属 API。
+- 继承 getBranch 深拷贝，但裁掉包含当前调用的未完成 assistant 工具批次，避免悬空 toolCall；任务指令单独传入。
+- 子会话不注册 ex_task；父快照过滤、worker 防御过滤、excludeTools、tool_call gate 和子任务提示共同防递归，含 codemode/deferred。
+- 父信号及 shutdown 取消合并；取消排队调用不启动任务，运行取消记录文档。命令 cancel 只取消当前任务，不清空队列；工具取消不注入 custom message。
+- 工具 renderer 复用结果布局，状态 WeakMap 以 details 为键跨 tool renderer 重建保存；统计只在 UI/details/文档。
+- 本地 SSE + 真实 SDK 验证父模型 ex_task → 子模型 read → toolResult → 父模型继续，无真实外部模型费用。
+
+## 进行中用量指示器
+
+- worker 通过 onUsage 回调发布已完成 assistant 响应的累计 Usage；progress widget 单独维护任务/压缩 tokens。
+- 初始化显示 pending，任务完成响应后累计更新；摘要诊断 summary_response 累计更新压缩 tokens。
+- 不估算流式请求用量，不包含自动压缩的隐藏用量。停止/取消后忽略晚更新，无 UI 不绘制，主 loader/状态栏不受影响。
+
+## 摘要输出配置
+
+- 可选 summaryMaxTokens，必须为正安全整数；缺省不传 maxTokens，尊重宿主/提供商默认值和模型限制。
+- 显式配置以模型 maxTokens 为上限；分块预算预留显式有效上限，缺省按模型 maxTokens 预留，不影响最终答案。
+- 诊断 maxTokens 缺省省略，代表未指定扩展输出限制，不代表模型无限输出。
+
+## 摘要响应诊断
+
+- 每次摘要请求写 summary_request/summary_response/summary_error 到 summary-events.jsonl（0600）并追加 task.md。
+- 记录模型、pass/chunk、maxTokens、evidenceChars、耗时、stopReason/rawStopReason、errorMessage、responseId、Usage 和文本/工具调用；不记录 thinking、凭证、请求载荷。
+- 用量在验证停止原因前累计；TaskSummaryError 携带已报告累计 Usage，失败和取消后保留文档用量。未返回响应的网络错误/取消不估算收费。
+- 诊断只在磁盘，不追加主会话正文。错误信息包含停止原因及意外工具调用数，完整最终答案仍原样返回。历史任务不补写。
   用户提供的既有任务目录仅用于分析，未修改其历史记录。

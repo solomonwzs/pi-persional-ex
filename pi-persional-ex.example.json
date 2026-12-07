@@ -3,7 +3,8 @@
     "enable": true
   },
   "ex-task": {
-    "enable": false
+    "enable": false,
+    "summaryMaxTokens": 8192
   },
   "working-indicator": {
     "enable": false,
