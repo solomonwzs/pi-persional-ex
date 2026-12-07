@@ -4,6 +4,7 @@ import { appendFile, mkdir, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import type { Usage } from "@earendil-works/pi-ai";
 import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
+import { installToolRenderer } from "../tool-renderer.ts";
 import { installMessageRenderer } from "../message-renderer.ts";
 import { defineTool, estimateTokens, getAgentDir } from "@earendil-works/pi-coding-agent";
 import type { Static } from "typebox";
@@ -290,7 +291,7 @@ export function createExTaskFeature(worker: (options: WorkerOptions) => Promise<
 					current.done = execution.then(() => {});
 					return execution;
 			};
-			pi.registerTool(defineTool({
+			const tool = defineTool({
 				name: "ex_task", label: "Background task", parameters: exTaskSchema, executionMode: "sequential",
 				description: "Delegate a bounded subtask to an independent agent inheriting the conversation and enabled tools. For a large task, decide whether to split it into smaller subtasks and use this tool for each. Waits for completion and returns compressed exploration plus the full final answer; multiple calls are queued serially. Tools and filesystem changes are real, with inherited permission protection. Subtasks cannot call ex_task. Avoid unnecessary delegation for small tasks.",
 				promptSnippet: "Delegate bounded parts of large tasks to independent, non-nesting agents",
@@ -316,7 +317,9 @@ export function createExTaskFeature(worker: (options: WorkerOptions) => Promise<
 						return { content: [{ type: "text" as const, text: outcome.content }], details: outcome.details, isError: outcome.isError };
 					} finally { queued--; }
 				},
-			}));
+			});
+			pi.registerTool(tool);
+			installToolRenderer(pi, "ex_task", tool);
 			pi.registerCommand("ex-task", {
 				description: "Run a background task and return its full final answer with compressed exploration",
 				handler: async (args, ctx) => {

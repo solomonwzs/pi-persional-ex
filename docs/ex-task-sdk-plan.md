@@ -394,6 +394,8 @@ bound 广播可触发其“无保护子会话”告警，但告警本身不等�
 - worker onEvent 通知内存观察器；只取工具事件、assistant text/error，过滤 thinking/图片/provider 原始事件，保留最近 12 条、每项 600 字符预览，清除终端控制字符。
 - 250ms 限频，开启时创建 timer，关闭/dispose 清理；任务执行不等待 UI。完成后停留最后记录，下一任务替换，生命周期关闭清理。
 - 主消息及文档内容不因此改变；RPC 使用 widget 文本，客户端负责展示。
+- 完成/失败/取消时自动收起预览，最后任务仍可命令重开。
+- index 提前 registerToolRenderer 轻量代理，历史工具行已捕获的 renderCall/renderResult 组件动态绑定 opt-in renderer，避免 reload session_start 晚注册；不提前注册可执行工具。
 
 ## 后台动画与 working-indicator 同步
 

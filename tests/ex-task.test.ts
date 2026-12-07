@@ -27,7 +27,7 @@ function harness() {
 	let fail = false;
 	const pi = {
 		registerCommand(name: string, definition: { handler: (args: string, ctx: ExtensionCommandContext) => Promise<void> }) { commands.set(name, definition.handler); },
-		registerMessageRenderer() {},
+		registerMessageRenderer() {}, registerToolRenderer() {},
 		registerTool(tool: Parameters<ExtensionAPI["registerTool"]>[0]) { tools.set(tool.name, tool); },
 		on(name: string, handler: () => Promise<void>) { handlers.set(name, handler); },
 		getActiveTools: () => ["read", "bash"],

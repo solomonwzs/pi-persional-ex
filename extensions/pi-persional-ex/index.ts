@@ -2,12 +2,14 @@ import { CONFIG_DIR_NAME, getAgentDir } from "@earendil-works/pi-coding-agent";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { loadConfig } from "./config.ts";
 import { features, registerEnabledFeatures } from "./features.ts";
+import { registerDeferredToolRenderer } from "./tool-renderer.ts";
 import { registerDeferredRenderer } from "./message-renderer.ts";
 
 /** 唯一扩展入口；每次 /reload 或会话替换都会创建新的实例。 */
 export default function (pi: ExtensionAPI) {
 	// Infrastructure only: no feature implementation is imported before opt-in.
 	registerDeferredRenderer(pi, "ex-task-result");
+	registerDeferredToolRenderer(pi, "ex_task");
 	let initialized = false;
 	pi.on("session_start", async (_event, ctx) => {
 		if (initialized) return;
