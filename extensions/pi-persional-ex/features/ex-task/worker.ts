@@ -27,6 +27,7 @@ export interface WorkerOptions {
 	extensionPaths: string[];
 	permissionRequired: boolean;
 	signal: AbortSignal;
+	onEvent?(event: Parameters<Parameters<AgentSession["subscribe"]>[0]>[0]): void;
 	onUsage?(usage: Usage): void;
 	onProgress(phase: "initializing" | "running" | "cancelling", detail?: string): void;
 }
@@ -187,6 +188,7 @@ export function createSdkWorker(factory: SessionFactory = createAgentSession) {
 			await writeFile(options.evidencePath, "", { mode: 0o600 });
 			let usage: Usage | undefined;
 			unsubscribe = session.subscribe((event) => {
+				options.onEvent?.(event);
 				log.record(event);
 				if (event.type === "tool_execution_start") { runningTools.set(event.toolCallId, event.toolName); progress(); }
 				if (event.type === "tool_execution_end") { runningTools.delete(event.toolCallId); progress(); }

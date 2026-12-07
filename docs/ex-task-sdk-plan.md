@@ -386,6 +386,22 @@ bound 广播可触发其“无保护子会话”告警，但告警本身不等�
 - 工具 renderer 复用结果布局，状态 WeakMap 以 details 为键跨 tool renderer 重建保存；统计只在 UI/details/文档。
 - 本地 SSE + 真实 SDK 验证父模型 ex_task → 子模型 read → toolResult → 父模型继续，无真实外部模型费用。
 
+## 只读实时观察面板
+
+- /ex-task-watch [on|off] 与 progress 合用 ex-task-progress widget；TUI 只挂载一次动态组件，动画更新仅 requestRender，不反复 setWidget。
+- MouseRegion 只包标题，左键无修饰点击展开/收起，正文不切换；普通 TUI/RPC 用命令。关闭预览保留运行标题，停止标题时展开预览可保留。
+- 不使用占用输入的 custom modal，避免与权限弹窗冲突。
+- worker onEvent 通知内存观察器；只取工具事件、assistant text/error，过滤 thinking/图片/provider 原始事件，保留最近 12 条、每项 600 字符预览，清除终端控制字符。
+- 250ms 限频，开启时创建 timer，关闭/dispose 清理；任务执行不等待 UI。完成后停留最后记录，下一任务替换，生命周期关闭清理。
+- 主消息及文档内容不因此改变；RPC 使用 widget 文本，客户端负责展示。
+
+## 后台动画与 working-indicator 同步
+
+- 轻量 indicator-state 按 ExtensionAPI 实例保存原始帧/间隔与订阅，不导入未启用的功能实现。
+- working-indicator 在 apply 时发布样式，shutdown 清除；后台订阅初始/后续变更，重置帧并重建计时器，stop 解除订阅。
+- 跟随 dot/none/pulse/spinner/default 和配置间隔；none 保留任务文本，单帧/空帧不创建动画计时器。
+- 未启用时保持后台 Braille/120ms，default 跟随宿主 Braille/80ms；动画相位独立。RPC/无 UI 不订阅。
+
 ## 进行中用量指示器
 
 - worker 通过 onUsage 回调发布已完成 assistant 响应的累计 Usage；progress widget 单独维护任务/压缩 tokens。

@@ -1,5 +1,6 @@
 import type { ExtensionContext, WorkingIndicatorOptions } from "@earendil-works/pi-coding-agent";
 import type { Feature } from "../features.ts";
+import { clearIndicatorStyle, publishIndicatorStyle } from "../indicator-state.ts";
 
 export type WorkingIndicatorMode = "dot" | "none" | "pulse" | "spinner" | "default";
 
@@ -60,6 +61,7 @@ const workingIndicator: Feature = {
 		const apply = (context: ExtensionContext) => {
 			if (!context.hasUI || context.mode !== "tui") return;
 			const indicator = getIndicator(mode, intervalMs);
+			publishIndicatorStyle(pi, indicator);
 			if (indicator?.frames) {
 				indicator.frames = indicator.frames.map((frame) => context.ui.theme.fg("accent", frame));
 			}
@@ -97,6 +99,7 @@ const workingIndicator: Feature = {
 
 		// /reload 后若功能被关闭，不遗留自定义指示器。
 		pi.on("session_shutdown", (_event, context) => {
+			clearIndicatorStyle(pi);
 			if (!context.hasUI || context.mode !== "tui") return;
 			context.ui.setWorkingIndicator();
 		});

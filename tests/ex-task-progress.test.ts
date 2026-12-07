@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import type { ExtensionCommandContext } from "@earendil-works/pi-coding-agent";
+import workingIndicator from "../extensions/pi-persional-ex/features/working-indicator.ts";
+import { publishIndicatorStyle } from "../extensions/pi-persional-ex/indicator-state.ts";
+import type { ExtensionAPI, ExtensionCommandContext } from "@earendil-works/pi-coding-agent";
 import { createTaskIndicator, TASK_WIDGET } from "../extensions/pi-persional-ex/features/ex-task/progress.ts";
 
 for (const mode of ["rpc", "tui"] as const) {
@@ -29,6 +31,45 @@ for (const mode of ["rpc", "tui"] as const) {
 		assert.equal(calls.length, count);
 	});
 }
+
+test("后台指示器跟随 working-indicator 初始化、命令切换、间隔和 shutdown，实例隔离", async () => {
+	const calls: (string[] | undefined)[] = [];
+	let command: ((args: string, ctx: ExtensionCommandContext) => Promise<void>) | undefined;
+	const handlers = new Map<string, (event: unknown, ctx: ExtensionCommandContext) => void>();
+	const pi = { on: (name: string, handler: (event: unknown, ctx: ExtensionCommandContext) => void) => handlers.set(name, handler),
+		registerCommand: (_name: string, definition: { handler: typeof command }) => { command = definition.handler; },
+	} as unknown as ExtensionAPI;
+	const ctx = { hasUI: true, mode: "tui", ui: { setWidget: (_key: string, value?: string[]) => calls.push(value),
+		setWorkingIndicator: () => {}, notify: () => {}, theme: { fg: (_color: string, text: string) => text },
+	} } as unknown as ExtensionCommandContext;
+	const indicator = createTaskIndicator(ctx, "test", pi);
+	try {
+		workingIndicator.register(pi, { mode: "dot", intervalMs: 10 }, ctx);
+		assert.match(calls.at(-1)![0]!, /^● Background task/);
+		let count = calls.length;
+		await new Promise((resolve) => setTimeout(resolve, 35));
+		assert.equal(calls.length, count); // single frame: no timer
+		await command!("pulse", ctx);
+		assert.match(calls.at(-1)![0]!, /^· Background task/);
+		count = calls.length;
+		await new Promise((resolve) => setTimeout(resolve, 35));
+		assert.ok(calls.length >= count + 2); // configured 10ms, not 120ms
+		await command!("none", ctx);
+		assert.match(calls.at(-1)![0]!, /^Background task/);
+		count = calls.length;
+		await new Promise((resolve) => setTimeout(resolve, 35));
+		assert.equal(calls.length, count);
+		publishIndicatorStyle({} as ExtensionAPI, { frames: ["OTHER"] });
+		assert.equal(calls.length, count);
+		await command!("reset", ctx);
+		assert.match(calls.at(-1)![0]!, /^⠋ Background task/);
+		handlers.get("session_shutdown")!({}, ctx);
+		assert.match(calls.at(-1)![0]!, /^⠋ Background task/);
+	} finally { indicator.stop(); }
+	const count = calls.length;
+	publishIndicatorStyle(pi, { frames: ["LATE"] });
+	assert.equal(calls.length, count);
+});
 
 test("无 UI 不设置后台指示器", () => {
 	const ctx = { hasUI: false, mode: "print", ui: { setWidget: () => assert.fail("No UI") } } as unknown as ExtensionCommandContext;

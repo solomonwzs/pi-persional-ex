@@ -14,6 +14,7 @@ import { runWorker } from "./ex-task/worker.ts";
 import type { WorkerOptions, WorkerResult } from "./ex-task/worker.ts";
 import { isChildTask } from "./ex-task/child-context.ts";
 import { abortable, withTimeout } from "./ex-task/compat.ts";
+import { createTaskWatch } from "./ex-task/watch.ts";
 import { createTaskIndicator } from "./ex-task/progress.ts";
 import { renderTaskResult, resultContent } from "./ex-task/result-renderer.ts";
 
@@ -157,6 +158,7 @@ export function createExTaskFeature(worker: (options: WorkerOptions) => Promise<
 			installMessageRenderer(pi, "ex-task-result", renderTaskResult);
 			let parentPermissionReady = false;
 			const offPermission = pi.events.on("permissions:ready", () => { parentPermissionReady = true; });
+			const watch = createTaskWatch();
 			let task: BackgroundTask | undefined;
 			let disposed = false;
 			const notify = (ctx: { hasUI: boolean; ui: { notify(text: string, type: "info" | "warning" | "error"): void } }, text: string, type: "info" | "warning" | "error" = "info") => {
@@ -198,7 +200,8 @@ export function createExTaskFeature(worker: (options: WorkerOptions) => Promise<
 					const permissionRequired = parentPermissionReady || commands.some((command) => command.name === "permission-system") || extensionPaths.some((path) => path.includes("pi-permission-system"));
 					// No await above: reserve before asynchronous setup admits another command.
 					task = current;
-					current.indicator = createTaskIndicator(ctx, id);
+					watch.start(id, documentPath);
+					current.indicator = createTaskIndicator(ctx, id, pi, watch);
 					const onAbort = () => current.controller.abort(signal?.reason);
 					signal?.addEventListener("abort", onAbort, { once: true });
 					const execution = (async (): Promise<TaskOutcome> => {
@@ -214,26 +217,31 @@ export function createExTaskFeature(worker: (options: WorkerOptions) => Promise<
 								instructions: current.instructions, context, systemPrompt, ctx: { ...ctx, model }, pi, settings, extensionPaths, permissionRequired,
 								tools, callableTools: [...new Set([...tools, ...allTools.filter((tool) => tool.name !== "ex_task" && (tool.exposure === "codemode" || tool.exposure === "deferred")).map((tool) => tool.name)])],
 								signal: current.controller.signal,
+								onEvent: (event) => { if (!disposed && !current.controller.signal.aborted) watch.event(event); },
 								onUsage: (usage) => {
 									if (disposed || current.controller.signal.aborted) return;
 									current.taskTokens = usage.totalTokens;
 									current.indicator?.updateUsage(current.taskTokens);
+									watch.usage(current.taskTokens);
 								},
 								onProgress: (phase, detail) => {
 									if (disposed || current.controller.signal.aborted) return;
 									current.phase = phase;
 									current.status = detail ?? (phase === "initializing" ? "Initializing background session" : phase === "cancelling" ? "Cancelling" : "Waiting for model response");
 									current.indicator?.update(current.status);
+									watch.status(current.status);
 								},
 							});
 							current.controller.signal.throwIfAborted();
 							current.taskTokens = result.usage?.totalTokens ?? current.taskTokens;
 							current.compressionTokens = 0;
 							current.indicator?.updateUsage(current.taskTokens, current.compressionTokens);
+							watch.usage(current.taskTokens, current.compressionTokens);
 							await appendFile(documentPath, `\n## Final answer (verbatim)\n\n${result.finalText}\n`);
 							current.phase = "summarizing";
 							current.status = "Compressing exploration (final answer preserved)";
 							current.indicator?.update(current.status);
+							watch.status(current.status);
 							const evidence = createReadStream(result.evidencePath, { encoding: "utf8", signal: current.controller.signal });
 							let summary: Awaited<ReturnType<typeof summarizeTask>> = { text: "" };
 							let compressionError: string | undefined;
@@ -241,7 +249,9 @@ export function createExTaskFeature(worker: (options: WorkerOptions) => Promise<
 								if (event.type === "summary_response" && event.usage && !disposed && !current.controller.signal.aborted) {
 									current.compressionTokens = (current.compressionTokens ?? 0) + event.usage.totalTokens;
 									current.indicator?.updateUsage(current.taskTokens, current.compressionTokens);
+									watch.usage(current.taskTokens, current.compressionTokens);
 								}
+								watch.note(`Summary pass ${event.pass}, chunk ${event.chunk}: ${event.type}${event.stopReason ? ` (${event.stopReason})` : ""}${event.errorMessage ? ` — ${event.errorMessage}` : ""}`, event.type === "summary_error");
 								await appendFile(join(directory, "summary-events.jsonl"), JSON.stringify(event) + "\n", { mode: 0o600 });
 								await appendFile(documentPath, `\n### ${event.type} (pass ${event.pass}, chunk ${event.chunk})\n\n\`\`\`json\n${JSON.stringify(event, null, 2)}\n\`\`\`\n`);
 							}, summaryMaxTokens); }
@@ -261,9 +271,11 @@ export function createExTaskFeature(worker: (options: WorkerOptions) => Promise<
 							details.compressedTokens = estimateTokens({ role: "user", content, timestamp: Date.now() });
 							await appendFile(documentPath, `\n## Result metrics\n\n\`\`\`json\n${JSON.stringify({ taskTokens: details.taskTokens, compressionTokens: details.compressionTokens, compressedTokens: details.compressedTokens, durationMs: details.durationMs })}\n\`\`\`\n`);
 							if (!toolCallId && canDeliver()) pi.sendMessage({ customType: "ex-task-result", content, display: true, details }, { triggerTurn: false });
+							watch.finish(compressionError ? "Completed (exploration compression failed)" : "Completed");
 							return { content, details };
 						} catch (error) {
 							const reason = current.controller.signal.aborted ? "Background task cancelled" : `Background task failed: ${error instanceof Error ? error.message : String(error)}`;
+							watch.finish(reason);
 							await appendFile(documentPath, `\n## Status\n\n${reason}\n`).catch(() => {});
 							const outcome = { content: `${reason}\nFull task record: ${documentPath}`, details: { id, documentPath, failed: true }, isError: true };
 							if (!toolCallId && canDeliver()) pi.sendMessage({ customType: "ex-task-result", content: outcome.content, display: true, details: outcome.details }, { triggerTurn: false });
@@ -315,6 +327,15 @@ export function createExTaskFeature(worker: (options: WorkerOptions) => Promise<
 					void startTask(args, ctx).catch((error: unknown) => notify(ctx, String(error), "warning"));
 				},
 			});
+			pi.registerCommand("ex-task-watch", {
+				description: "Show a read-only live background task panel; off closes without cancelling",
+				handler: async (args, ctx) => {
+					if (args.trim() === "off") { watch.hide(); return; }
+					if (args.trim() && args.trim() !== "on") { notify(ctx, "Usage: /ex-task-watch [on|off]", "warning"); return; }
+					if (!ctx.hasUI) return;
+					if (!watch.show(ctx)) notify(ctx, "No background task is available to watch");
+				},
+			});
 			pi.registerCommand("ex-task-status", {
 				description: "Show background task progress and its document path",
 				handler: async (_args, ctx) => notify(ctx, task ? `Background task ${task.phase}: ${task.status ?? "Initializing"}. Record: ${task.documentPath}` : "No background task is running"),
@@ -327,6 +348,7 @@ export function createExTaskFeature(worker: (options: WorkerOptions) => Promise<
 					current.phase = "cancelling";
 					current.status = "Cancelling";
 					current.indicator?.update(current.status);
+					watch.status(current.status);
 					current.controller.abort();
 					await withTimeout(current.done, 12000, "Task cancellation").catch((error: unknown) => notify(ctx, String(error), "warning"));
 					if (!disposed && !current.toolCallId) pi.sendMessage({ customType: "ex-task-result", content: `Background task cancelled. Full task record: ${current.documentPath}`, display: true, details: { id: current.id, documentPath: current.documentPath, cancelled: true } }, { triggerTurn: false });
@@ -334,6 +356,7 @@ export function createExTaskFeature(worker: (options: WorkerOptions) => Promise<
 			});
 			pi.on("session_shutdown", async () => {
 				disposed = true;
+				watch.dispose();
 				shutdown.abort();
 				offPermission();
 				const current = task;

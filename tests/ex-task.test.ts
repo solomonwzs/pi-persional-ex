@@ -157,7 +157,7 @@ test("无参数和忙碌状态不启动；outputDir 严格校验", async () => {
 
 test("后台 worker 禁止递归启动 ex-task", async () => {
 	await inChildTask(async () => { const h = harness(); await createExTaskFeature().register(h.pi, {}, h.ctx); assert.equal(h.commands.size, 0); assert.equal(h.tools.size, 0); });
-	const h = harness(); await createExTaskFeature().register(h.pi, {}, h.ctx); assert.equal(h.commands.size, 3);
+	const h = harness(); await createExTaskFeature().register(h.pi, {}, h.ctx); assert.equal(h.commands.size, 4);
 });
 
 test("长任务分块摘要并累计用量", async () => {
